@@ -528,17 +528,22 @@ async function loadReporting(){
       <td>${Number(c.deliveries||0)}</td>
     </tr>`).join('') || '<tr><td colspan="4" class="muted">Keine Lieferungen in diesem Monat.</td></tr>';
 
-    $('#marketPayrollCards').innerHTML=(r.market_payroll||[]).map(p=>`
-      <div class="payroll-card">
+    const payMonth=r.month||month;
+    state.payroll=new Map((r.market_payroll||[]).map(p=>[String(p.employee_id||''),p]));
+    $('#marketPayrollCards').innerHTML=(r.market_payroll||[]).map(p=>{
+      const noDed=getNoDeductions(p.employee_id,payMonth);
+      return `
+      <div class="payroll-card" data-employee="${esc(p.employee_id||'')}">
         <h4>${esc(p.salesperson)}</h4>
         <div><span>Arbeitstage</span><strong>${Number(p.days||0)}</strong></div>
         <div><span>Märit-Umsatz</span><strong>${chf(p.revenue)}</strong></div>
         <div><span>Bruttolohn</span><strong>${chf(p.gross_wage)}</strong></div>
-        <div><span>AHV/IV/EO 5.30%</span><strong>− ${chf(p.ahv_iv_eo)}</strong></div>
-        <div><span>ALV 1.10%</span><strong>− ${chf(p.alv)}</strong></div>
-        <div class="net"><span>Nettolohn</span><strong>${chf(p.net_wage)}</strong></div>
-        <button type="button" class="secondary small payrollSlipBtn" data-employee="${esc(p.employee_id||'')}" data-month="${esc(r.month||month)}">Lohnabrechnung erstellen</button>
-      </div>`).join('') || '<div class="muted">Noch keine Märit-Bern-Lohnbuchungen in diesem Monat.</div>';
+        <div class="ded"><span>AHV/IV/EO 5.30%</span><strong class="ahv">${noDed?chf(0):`− ${chf(p.ahv_iv_eo)}`}</strong></div>
+        <div class="ded"><span>ALV 1.10%</span><strong class="alv">${noDed?chf(0):`− ${chf(p.alv)}`}</strong></div>
+        <div class="net"><span>Nettolohn</span><strong class="netval">${chf(noDed?p.gross_wage:p.net_wage)}</strong></div>
+        <label class="no-ded"><input type="checkbox" class="noDeductionsChk" data-employee="${esc(p.employee_id||'')}" data-month="${esc(payMonth)}" ${noDed?'checked':''}> Keine Abzüge</label>
+        <button type="button" class="secondary small payrollSlipBtn" data-employee="${esc(p.employee_id||'')}" data-month="${esc(payMonth)}">Lohnabrechnung erstellen</button>
+      </div>`;}).join('') || '<div class="muted">Noch keine Märit-Bern-Lohnbuchungen in diesem Monat.</div>';
 
     $('#marketPayrollDailyRows').innerHTML=(r.market_payroll||[]).flatMap(p=>
       (p.daily||[]).map(d=>`<tr>
@@ -565,10 +570,27 @@ async function loadReporting(){
   }catch(e){ msg($('#reportWarning'),e.message,'error'); }
 }
 
+// „Keine Abzüge“ pro Person und Monat im Browser merken (nur Komfort, nicht zwingend).
+function noDedKey(emp,month){ return `lp.noDeductions.${emp}.${month}`; }
+function getNoDeductions(emp,month){ try{ return localStorage.getItem(noDedKey(emp,month))==='1'; }catch(_){ return false; } }
+function setNoDeductions(emp,month,on){ try{ on?localStorage.setItem(noDedKey(emp,month),'1'):localStorage.removeItem(noDedKey(emp,month)); }catch(_){} }
+
+$('#marketPayrollCards').addEventListener('change',(e)=>{
+  const chk=e.target.closest('.noDeductionsChk'); if(!chk)return;
+  setNoDeductions(chk.dataset.employee,chk.dataset.month,chk.checked);
+  const card=chk.closest('.payroll-card'), p=state.payroll?.get(String(chk.dataset.employee));
+  if(!card||!p) return;
+  card.querySelector('.ahv').textContent=chk.checked?chf(0):`− ${chf(p.ahv_iv_eo)}`;
+  card.querySelector('.alv').textContent=chk.checked?chf(0):`− ${chf(p.alv)}`;
+  card.querySelector('.netval').textContent=chf(chk.checked?p.gross_wage:p.net_wage);
+});
+
 $('#marketPayrollCards').addEventListener('click',(e)=>{
   const btn=e.target.closest('.payrollSlipBtn'); if(!btn)return;
   if(!btn.dataset.employee) return alert('Diese Buchungen sind keiner erfassten Person zugeordnet.');
+  const noDed=btn.closest('.payroll-card')?.querySelector('.noDeductionsChk')?.checked;
   const q=new URLSearchParams({month:btn.dataset.month,employee:btn.dataset.employee});
+  if(noDed) q.set('no_deductions','1');
   window.open(`/payroll-slip?${q}`,'_blank','noopener');
 });
 

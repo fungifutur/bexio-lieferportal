@@ -286,3 +286,7 @@ Tageslöhne werden jetzt pro Tag auf Rappen gerundet und dann summiert, damit di
 - Im Bestellformular zeigt das Produkt-Dropdown nach Kundenwahl den Kundenpreis an, die Warteliste zeigt den Preis je Position mit Hinweis „Kundenpreis“.
 - bexio-Positionen verwenden jetzt immer den beim Erfassen gespeicherten Preis (vorher den aktuellen bexio-Preis zum Zeitpunkt der Verarbeitung). Dadurch stimmen Auswertung und bexio überein.
 - **Adresse Lieferschein:** Der Adresstext beginnt jetzt 118 mm vom linken und 52 mm vom oberen Blattrand (C5-Fenster rechts). Feinjustierung in `server.js` bei `.window-address` (`left`/`top`).
+
+## v1.23 Lohnabrechnung ohne Abzüge
+
+In jeder Lohnkarte unter „Lohn Märit Bern“ gibt es die Checkbox **Keine Abzüge**. Angehakt zeigt die Karte AHV/IV/EO und ALV mit CHF 0.00 und Nettolohn = Bruttolohn; „Lohnabrechnung erstellen“ erzeugt dann die Abrechnung ohne Sozialabzüge (Hinweis „Für diesen Monat werden keine Sozialversicherungsabzüge vorgenommen.“). Die Wahl wird pro Person und Monat im Browser gemerkt; im Audit-Log steht bei jedem Abruf, ob mit oder ohne Abzüge abgerechnet wurde. Die Monatsauswertung selbst bleibt unverändert.
