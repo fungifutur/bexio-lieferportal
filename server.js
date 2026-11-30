@@ -1508,6 +1508,9 @@ app.get('/payroll-slip', async (req, res) => {
       ORDER BY sale_date,created_at
     `, [start, next, employeeId, person]);
     const p = computeMarketPayroll(manual.rows)[0];
+    // Checkbox „Keine Abzüge“ in der Auswertung: Abrechnung ohne Sozialabzüge, Netto = Brutto.
+    const noDeductions = req.query.no_deductions === '1';
+    if (p && noDeductions) Object.assign(p, { ahv_iv_eo: 0, alv: 0, bvg: 0, deduction_64: 0, net_wage: p.gross_wage });
     if (!p) return res.status(404).type('html').send(`<!doctype html><meta charset="utf-8"><p>Für ${escapeHtml(person)} gibt es im ${escapeHtml(month)} keine Märit-Bern-Buchungen.</p><p><a href="/">Zurück</a></p>`);
 
     const [y, m] = month.split('-').map(Number);
@@ -1522,7 +1525,7 @@ app.get('/payroll-slip', async (req, res) => {
       return `<tr><td>${dmy(d.sale_date)}</td><td class="num">${chf(d.cash)}</td><td class="num">${chf(d.twint)}</td><td class="num">${chf(d.revenue)}</td><td class="num">200.00</td><td class="num">${chf(bonus)}</td><td class="num strong">${chf(d.gross_wage)}</td></tr>`;
     }).join('');
 
-    await audit(req, 'payroll_slip.view', 'payroll', `${employeeId}:${month}`, { gross_wage: p.gross_wage, net_wage: p.net_wage });
+    await audit(req, 'payroll_slip.view', 'payroll', `${employeeId}:${month}`, { gross_wage: p.gross_wage, net_wage: p.net_wage, no_deductions: noDeductions });
     res.set('Cache-Control', 'no-store');
     res.type('html').send(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lohnabrechnung ${escapeHtml(person)} ${escapeHtml(month)}</title><style>
@@ -1564,13 +1567,16 @@ tr,.deductions,.sign{break-inside:avoid}
 <h2>Lohn und Abzüge</h2>
 <table class="deductions"><thead><tr><th>Position</th><th class="num">Satz</th><th class="num">Basis</th><th class="num">Betrag CHF</th></tr></thead><tbody>
 <tr class="grossrow"><td>Bruttolohn</td><td></td><td></td><td class="num">${chf(p.gross_wage)}</td></tr>
-<tr><td>AHV/IV/EO</td><td class="num">5.30 %</td><td class="num basis">AHV-pfl. Lohn ${chf(p.gross_wage)}</td><td class="num">− ${chf(p.ahv_iv_eo)}</td></tr>
+${noDeductions ? `<tr><td>AHV/IV/EO</td><td class="num">–</td><td class="num basis">keine Abzüge</td><td class="num">0.00</td></tr>
+<tr><td>ALV (bis CHF 148'200/J)</td><td class="num">–</td><td class="num basis">keine Abzüge</td><td class="num">0.00</td></tr>
+<tr><td>BVG / Pensionskasse</td><td class="num">–</td><td class="num basis">keine Abzüge</td><td class="num">0.00</td></tr>
+<tr class="totalrow"><td>Total Abzüge</td><td></td><td></td><td class="num">0.00</td></tr>` : `<tr><td>AHV/IV/EO</td><td class="num">5.30 %</td><td class="num basis">AHV-pfl. Lohn ${chf(p.gross_wage)}</td><td class="num">− ${chf(p.ahv_iv_eo)}</td></tr>
 <tr><td>ALV (bis CHF 148'200/J)</td><td class="num">1.10 %</td><td class="num basis">AHV-pfl. Lohn ${chf(p.gross_wage)}</td><td class="num">− ${chf(p.alv)}</td></tr>
 <tr><td>BVG / Pensionskasse</td><td class="num">variabel</td><td class="num basis">Koord. Lohn</td><td class="num">${p.bvg ? '− ' + chf(p.bvg) : '0.00'}</td></tr>
-<tr class="totalrow"><td>Total Abzüge</td><td></td><td></td><td class="num">− ${chf(p.deduction_64)}</td></tr>
+<tr class="totalrow"><td>Total Abzüge</td><td></td><td></td><td class="num">− ${chf(p.deduction_64)}</td></tr>`}
 <tr class="net"><td>Nettolohn / Auszahlung</td><td></td><td></td><td class="num">${chf(p.net_wage)}</td></tr>
 </tbody></table>
-<div class="rule">Berechnung pro Verkaufstag: CHF 200.00 Grundlohn bis CHF 600.00 Tagesumsatz, darüber zusätzlich 30 % des Mehrumsatzes. Abzüge auf dem Monats-Bruttolohn: AHV/IV/EO 5.30 %, ALV 1.10 %.</div>
+<div class="rule">Berechnung pro Verkaufstag: CHF 200.00 Grundlohn bis CHF 600.00 Tagesumsatz, darüber zusätzlich 30 % des Mehrumsatzes. ${noDeductions ? 'Für diesen Monat werden keine Sozialversicherungsabzüge vorgenommen.' : 'Abzüge auf dem Monats-Bruttolohn: AHV/IV/EO 5.30 %, ALV 1.10 %.'}</div>
 <div class="sign"><div>Ort, Datum / Arbeitgeber</div><div>Ort, Datum / ${escapeHtml(person)}</div></div>
 <footer>${DRY_RUN ? 'TESTMODUS · ' : ''}Erstellt über das bexio Lieferportal</footer>
 </section><script src="/print.js?v=1.14"></script></body></html>`);
