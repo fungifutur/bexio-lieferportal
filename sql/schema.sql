@@ -135,3 +135,6 @@ CREATE TABLE IF NOT EXISTS customer_prices (
   PRIMARY KEY (contact_id, article_id)
 );
 ALTER TABLE draft_order_items ADD COLUMN IF NOT EXISTS price_source TEXT NOT NULL DEFAULT 'standard';
+ALTER TABLE draft_orders ADD COLUMN IF NOT EXISTS pilz_synced_at TIMESTAMPTZ;
+ALTER TABLE draft_orders ADD COLUMN IF NOT EXISTS pilz_error TEXT;
+ALTER TABLE draft_orders ADD COLUMN IF NOT EXISTS pilz_result JSONB;

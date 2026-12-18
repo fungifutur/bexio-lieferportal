@@ -40,6 +40,10 @@ const ORDER_TITLE_TEMPLATE = process.env.MONTHLY_ORDER_TITLE_TEMPLATE || 'Sammel
 const AUTO_CREATE_ORDER = String(process.env.AUTO_CREATE_MONTHLY_ORDER || 'true').toLowerCase() === 'true';
 const DRY_RUN = String(process.env.BEXIO_DRY_RUN || 'true').toLowerCase() === 'true';
 const DELIVERY_PDF_TEMPLATE = process.env.BEXIO_DELIVERY_PDF_ENDPOINT_TEMPLATE || '';
+const PILZ_API_URL = (process.env.PILZ_API_URL || '').replace(/\/$/, '');   // z. B. https://pilzverwaltung.onrender.com
+const PILZ_API_TOKEN = process.env.PILZ_API_TOKEN || '';                   // = PORTAL_API_TOKEN der Pilzverwaltung
+const PILZ_SYNC_GROUP_NAMES = csv(process.env.PILZ_SYNC_GROUP_NAMES || 'Dörrpilze');
+const PILZ_SYNC_GROUP_IDS = csv(process.env.PILZ_SYNC_GROUP_IDS || '').map(Number).filter(Number.isFinite);
 const PASSWORD_RESET_TOKEN = process.env.PASSWORD_RESET_TOKEN || '';
 const LOGIN_RECOVERY_TOKEN = process.env.LOGIN_RECOVERY_TOKEN || '';
 
@@ -512,6 +516,63 @@ async function createArticlePosition(orderId, article, qty, unitPrice) {
   });
 }
 
+// Meldet die Dörrpilz-Positionen eines erstellten Lieferscheins an die Pilzverwaltung (Ausbuchung nach SKU).
+// Die Pilzverwaltung bucht pro Lieferscheinnummer nur einmal aus, ein Wiederholen ist deshalb gefahrlos.
+// Ein Fehler hier macht den Lieferschein NICHT ungültig, er wird nur beim Eintrag vermerkt und lässt sich wiederholen.
+async function syncDraftToPilz(req, draftId) {
+  if (!PILZ_API_URL || !PILZ_API_TOKEN) return null;
+  const draft = (await pool.query('SELECT * FROM draft_orders WHERE id=$1', [draftId])).rows[0];
+  if (!draft || draft.status !== 'created' || !draft.bexio_delivery_nr) return null;
+  try {
+    if (/^TEST-LS-/.test(draft.bexio_delivery_nr)) {
+      await pool.query("UPDATE draft_orders SET pilz_error='Testmodus: keine Ausbuchung in der Pilzverwaltung.',pilz_result=NULL WHERE id=$1", [draftId]);
+      return null;
+    }
+    const groups = await bexio('/2.0/article_group').catch(() => []);
+    const groupIds = new Set([
+      ...PILZ_SYNC_GROUP_IDS,
+      ...(Array.isArray(groups) ? groups : []).filter(g => PILZ_SYNC_GROUP_NAMES.some(n => norm(n) === norm(g.name))).map(g => Number(g.id))
+    ]);
+    const cat = await catalog();
+    const articleMap = new Map(cat.articles.map(a => [Number(a.id), a]));
+    const itemRows = (await pool.query('SELECT * FROM draft_order_items WHERE draft_order_id=$1 ORDER BY id', [draftId])).rows;
+    const items = []; const missingCode = [];
+    for (const it of itemRows) {
+      const a = articleMap.get(Number(it.article_id));
+      if (!a || !groupIds.has(Number(a.group_id))) continue;
+      if (!a.code) { missingCode.push(it.article_name); continue; }
+      items.push({ sku: a.code, quantity: Number(it.quantity) });
+    }
+    if (!items.length && !missingCode.length) {
+      await pool.query('UPDATE draft_orders SET pilz_synced_at=now(),pilz_error=NULL,pilz_result=$2 WHERE id=$1', [draftId, JSON.stringify({ skipped: 'keine Dörrpilz-Positionen' })]);
+      return null;
+    }
+    let result = { items: [], shortages: [] };
+    if (items.length) {
+      const dateStr = typeof draft.delivery_date === 'string' ? draft.delivery_date.slice(0, 10) : draft.delivery_date.toISOString().slice(0, 10);
+      const resp = await fetch(`${PILZ_API_URL}/api/portal/delivery`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${PILZ_API_TOKEN}` },
+        body: JSON.stringify({ reference: draft.bexio_delivery_nr, customer: draft.contact_name, date: dateStr, items }),
+        signal: AbortSignal.timeout(20000)
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || `Pilzverwaltung antwortet mit HTTP ${resp.status}`);
+      result = data;
+    }
+    const notes = [];
+    if (missingCode.length) notes.push(`Ohne Artikelnummer (nicht ausgebucht): ${missingCode.join(', ')}`);
+    (result.shortages || []).forEach(x => notes.push(`Zu wenig Bestand in der Pilzverwaltung: ${x.sku} (${x.missing} fehlen)`));
+    await pool.query('UPDATE draft_orders SET pilz_synced_at=now(),pilz_error=$2,pilz_result=$3 WHERE id=$1', [draftId, notes.join(' · ') || null, JSON.stringify(result)]);
+    await audit(req, 'pilz.sync', 'draft_order', draftId, { delivery_nr: draft.bexio_delivery_nr, notes });
+    return result;
+  } catch (err) {
+    await pool.query('UPDATE draft_orders SET pilz_error=$2 WHERE id=$1', [draftId, `Ausbuchung in der Pilzverwaltung fehlgeschlagen: ${String(err.message).slice(0, 300)}`]);
+    await audit(req, 'pilz.sync.failed', 'draft_order', draftId, { error: String(err.message).slice(0, 500) });
+    return null;
+  }
+}
+
 async function processDraft(req, draftId) {
   if (!UUID_RE.test(String(draftId))) throw new Error('Ungültige Bestellungs-ID.');
   await releaseStaleProcessing();
@@ -647,6 +708,7 @@ async function processDraft(req, draftId) {
       [draftId, order.id, order.document_nr, delivery.id, deliveryNr]
     );
     await audit(req, 'delivery.create', 'draft_order', draftId, { order_id: order.id, order_nr: order.document_nr, delivery_id: delivery.id, delivery_nr: deliveryNr });
+    await syncDraftToPilz(req, draftId);
     return (await pool.query('SELECT * FROM draft_orders WHERE id=$1', [draftId])).rows[0];
   } catch (err) {
     await pool.query("UPDATE draft_orders SET status='failed',error_message=$2,updated_at=now() WHERE id=$1", [draftId, String(err.message).slice(0,2000)]);
@@ -1060,6 +1122,14 @@ app.post('/api/drafts/archive-all', requireLogin, requireCsrf, async (req, res) 
 app.post('/api/drafts/:id/process', requireLogin, requireCsrf, async (req, res) => {
   try { res.json(await processDraft(req, req.params.id)); }
   catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/drafts/:id/pilz-sync', requireLogin, requireCsrf, async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) return res.status(400).json({ error: 'Ungültige Bestellungs-ID.' });
+  if (!PILZ_API_URL || !PILZ_API_TOKEN) return res.status(503).json({ error: 'Anbindung an die Pilzverwaltung ist nicht eingerichtet (PILZ_API_URL, PILZ_API_TOKEN).' });
+  await syncDraftToPilz(req, req.params.id);
+  const d = (await pool.query('SELECT pilz_synced_at,pilz_error FROM draft_orders WHERE id=$1', [req.params.id])).rows[0];
+  res.json({ ok: !d?.pilz_error || !/fehlgeschlagen/.test(d.pilz_error), ...d });
 });
 
 app.post('/api/drafts/process-all', requireLogin, requireCsrf, async (req, res) => {

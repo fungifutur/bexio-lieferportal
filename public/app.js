@@ -301,6 +301,7 @@ function renderDrafts(){
       <div style="flex:1"><div class="draft-top"><div><div class="draft-title">${esc(d.contact_name)}</div><div class="draft-meta">${esc(displayDate(d.delivery_date))} ${d.bexio_delivery_nr?`· ${esc(d.bexio_delivery_nr)}`:''}</div></div><span class="status ${esc(d.status)}">${statusLabel(d.status)}</span></div>
       <ul class="draft-items">${d.items.map(i=>`<li>${esc(i.article_name)} · ${qty(i.quantity)}${i.unit_price!=null?` · ${esc(money(i.unit_price))}${i.price_source==='customer'?' <span class="badge" style="margin:0;padding:1px 6px">Kundenpreis</span>':''}`:''}</li>`).join('')}</ul>
       ${d.error_message?`<div class="draft-error">${esc(d.error_message)}</div>`:''}
+      ${d.pilz_error?`<div class="draft-error">${esc(d.pilz_error)}${/fehlgeschlagen/.test(d.pilz_error)?` <button type="button" class="small pilzRetryBtn" data-id="${d.id}">Ausbuchung wiederholen</button>`:''}</div>`:(d.pilz_synced_at&&d.pilz_result&&!d.pilz_result.skipped?'<div class="muted small">✔ In der Pilzverwaltung ausgebucht</div>':'')}
       <div class="draft-actions">
         ${['draft','failed'].includes(d.status)?`<button type="button" class="small createOneBtn" data-id="${d.id}">Lieferschein erstellen</button><button type="button" class="danger small deleteDraftBtn" data-id="${d.id}">Bestellung löschen</button>`:''}
         ${d.status==='created'?`<button type="button" class="secondary small printOneBtn" data-id="${d.id}">Lieferschein drucken</button><button type="button" class="danger small deleteDraftBtn" data-id="${d.id}">Aus Portal entfernen</button>`:''}
@@ -322,6 +323,8 @@ async function processIds(ids){
 }
 
 $('#drafts').addEventListener('click',async(e)=>{
+  const pilzBtn=e.target.closest('.pilzRetryBtn');
+  if(pilzBtn){pilzBtn.disabled=true;try{await api('/api/drafts/'+pilzBtn.dataset.id+'/pilz-sync',{method:'POST',body:{}});}catch(err){alert(err.message)}await loadDrafts();return}
   const createBtn=e.target.closest('.createOneBtn');
   if(createBtn){
     const id=createBtn.dataset.id;

@@ -290,3 +290,13 @@ Tageslöhne werden jetzt pro Tag auf Rappen gerundet und dann summiert, damit di
 ## v1.23 Lohnabrechnung ohne Abzüge
 
 In jeder Lohnkarte unter „Lohn Märit Bern“ gibt es die Checkbox **Keine Abzüge**. Angehakt zeigt die Karte AHV/IV/EO und ALV mit CHF 0.00 und Nettolohn = Bruttolohn; „Lohnabrechnung erstellen“ erzeugt dann die Abrechnung ohne Sozialabzüge (Hinweis „Für diesen Monat werden keine Sozialversicherungsabzüge vorgenommen.“). Die Wahl wird pro Person und Monat im Browser gemerkt; im Audit-Log steht bei jedem Abruf, ob mit oder ohne Abzüge abgerechnet wurde. Die Monatsauswertung selbst bleibt unverändert.
+
+## v1.24 Ausbuchung Dörrpilze in der Pilzverwaltung
+
+Wird ein Lieferschein erstellt, meldet das Portal die **Dörrpilz-Positionen** (Artikelgruppe «Dörrpilze») an die Pilzverwaltung. Diese bucht die Packungen über die **Artikelnummer (= SKU)** aus, ältestes Lot zuerst, mit Kunde und Lieferscheinnummer (erscheint dort im Reiter «Dörrpilz-Verkäufe»).
+
+- **Einrichten** (Render, Umgebungsvariablen dieses Portals): `PILZ_API_URL` (Adresse der Pilzverwaltung, z. B. `https://….onrender.com`) und `PILZ_API_TOKEN` (derselbe Wert wie `PORTAL_API_TOKEN` in der Pilzverwaltung). Optional `PILZ_SYNC_GROUP_NAMES` (Standard `Dörrpilze`) oder `PILZ_SYNC_GROUP_IDS`. Ohne diese Variablen bleibt alles wie bisher.
+- Der Lieferschein bleibt auch bei einem Fehler gültig. Im Eintrag steht dann «Ausbuchung … fehlgeschlagen» mit Button **«Ausbuchung wiederholen»**; die Pilzverwaltung bucht pro Lieferscheinnummer nur einmal aus.
+- Warnungen im Eintrag: Artikel ohne Artikelnummer (nicht ausgebucht) oder zu wenig Bestand in der Pilzverwaltung (so viel wie vorhanden wird ausgebucht).
+- Im Testmodus (`TEST-LS-…`) wird nichts ausgebucht.
+- Neue Spalten `pilz_synced_at`, `pilz_error`, `pilz_result` in `draft_orders` (werden beim Start automatisch angelegt).
