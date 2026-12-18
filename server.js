@@ -42,7 +42,7 @@ const DRY_RUN = String(process.env.BEXIO_DRY_RUN || 'true').toLowerCase() === 't
 const DELIVERY_PDF_TEMPLATE = process.env.BEXIO_DELIVERY_PDF_ENDPOINT_TEMPLATE || '';
 const PILZ_API_URL = (process.env.PILZ_API_URL || '').replace(/\/$/, '');   // z. B. https://pilzverwaltung.onrender.com
 const PILZ_API_TOKEN = process.env.PILZ_API_TOKEN || '';                   // = PORTAL_API_TOKEN der Pilzverwaltung
-const PILZ_SYNC_GROUP_NAMES = csv(process.env.PILZ_SYNC_GROUP_NAMES || 'Dörrpilze');
+const PILZ_SYNC_GROUP_NAMES = csv(process.env.PILZ_SYNC_GROUP_NAMES || 'Dörrpilze,Fertig Produkte');
 const PILZ_SYNC_GROUP_IDS = csv(process.env.PILZ_SYNC_GROUP_IDS || '').map(Number).filter(Number.isFinite);
 const PASSWORD_RESET_TOKEN = process.env.PASSWORD_RESET_TOKEN || '';
 const LOGIN_RECOVERY_TOKEN = process.env.LOGIN_RECOVERY_TOKEN || '';
