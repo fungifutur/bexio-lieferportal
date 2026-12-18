@@ -306,3 +306,7 @@ Wird ein Lieferschein erstellt, meldet das Portal die **Dörrpilz-Positionen** (
 Die Meldung an die Pilzverwaltung schweigt nicht mehr, wenn sie nicht stattfindet. Bei jedem erstellten Lieferschein steht jetzt entweder «✔ In der Pilzverwaltung ausgebucht» oder der Grund, warum nichts ausgebucht wurde, mit Knopf **«Ausbuchung wiederholen»**: Anbindung nicht eingerichtet (`PILZ_API_URL`/`PILZ_API_TOKEN` fehlen), Artikelgruppen «Dörrpilze» und «Fertig Produkte» in bexio nicht gefunden (mit Liste der vorhandenen Gruppen), keine Position in dieser Gruppe, Artikel ohne Artikelnummer, zu wenig Bestand oder Fehler der Pilzverwaltung. Neu erstellte Lieferscheine (letzte 2 Tage), die noch nie gemeldet wurden, haben den Knopf **«Jetzt ausbuchen»**.
 
 Seit v1.25 werden standardmässig die Artikelgruppen **«Dörrpilze» und «Fertig Produkte»** ausgebucht (z. B. Risotto Mischpilze). Frischpilze nicht. Mit `PILZ_SYNC_GROUP_NAMES` (Namen, kommagetrennt) lässt sich das ändern.
+
+## v1.26 Ausbuchung auch ohne lesbare Artikelgruppen
+
+bexio antwortete auf das Lesen der Artikelgruppen mit «404 Page not found». Jetzt werden beide Adressen versucht. Gelingt das Lesen nicht (oder wird die Gruppe nicht gefunden), meldet das Portal **alle Positionen mit Artikelnummer**; die Pilzverwaltung ignoriert unbekannte SKUs (z. B. Frischpilze) und bucht nur ihre eigenen Produkte aus. Ignorierte SKUs stehen grau beim Eintrag. Voraussetzung: Pilzverwaltung ab Version 1.5.111.

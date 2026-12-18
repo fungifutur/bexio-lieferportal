@@ -532,8 +532,13 @@ async function syncDraftToPilz(req, draftId) {
       await pool.query("UPDATE draft_orders SET pilz_error='Testmodus: keine Ausbuchung in der Pilzverwaltung.',pilz_result=NULL WHERE id=$1", [draftId]);
       return null;
     }
-    let groupError = '';
-    const groups = await bexio('/2.0/article_group').catch(e => { groupError = String(e.message || e).slice(0, 150); return []; });
+    // Artikelgruppen lesen (bexio-Adresse je nach Konto/Version verschieden). Klappt das nicht, werden alle Positionen mit Artikelnummer gemeldet;
+    // die Pilzverwaltung ignoriert unbekannte SKUs (z. B. Frischpilze).
+    let groupError = ''; let groups = [];
+    for (const ep of ['/2.0/article_group', '/2.0/article_groups']) {
+      try { const g = await bexio(ep); if (Array.isArray(g)) { groups = g; groupError = ''; break; } }
+      catch (e) { groupError = String(e.message || e).slice(0, 150); }
+    }
     const groupIds = new Set([
       ...PILZ_SYNC_GROUP_IDS,
       ...(Array.isArray(groups) ? groups : []).filter(g => PILZ_SYNC_GROUP_NAMES.some(n => norm(n) === norm(g.name))).map(g => Number(g.id))
@@ -541,11 +546,12 @@ async function syncDraftToPilz(req, draftId) {
     const cat = await catalog();
     const articleMap = new Map(cat.articles.map(a => [Number(a.id), a]));
     const itemRows = (await pool.query('SELECT * FROM draft_order_items WHERE draft_order_id=$1 ORDER BY id', [draftId])).rows;
+    const sendAll = !groupIds.size;   // Gruppen nicht lesbar oder Name nicht gefunden: alle Positionen mit Artikelnummer melden
     const items = []; const missingCode = [];
     for (const it of itemRows) {
       const a = articleMap.get(Number(it.article_id));
-      if (!a || !groupIds.has(Number(a.group_id))) continue;
-      if (!a.code) { missingCode.push(it.article_name); continue; }
+      if (!a || (!sendAll && !groupIds.has(Number(a.group_id)))) continue;
+      if (!a.code) { if (!sendAll) missingCode.push(it.article_name); continue; }
       items.push({ sku: a.code, quantity: Number(it.quantity) });
     }
     if (!items.length && !missingCode.length) {
@@ -573,6 +579,7 @@ async function syncDraftToPilz(req, draftId) {
     }
     const notes = [];
     if (missingCode.length) notes.push(`Ohne Artikelnummer (nicht ausgebucht): ${missingCode.join(', ')}`);
+    const unknown = Array.isArray(result.unknown) ? result.unknown : [];
     (result.shortages || []).forEach(x => notes.push(`Zu wenig Bestand in der Pilzverwaltung: ${x.sku} (${x.missing} fehlen)`));
     await pool.query('UPDATE draft_orders SET pilz_synced_at=now(),pilz_error=$2,pilz_result=$3 WHERE id=$1', [draftId, notes.join(' · ') || null, JSON.stringify(result)]);
     await audit(req, 'pilz.sync', 'draft_order', draftId, { delivery_nr: draft.bexio_delivery_nr, notes });
