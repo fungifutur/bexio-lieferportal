@@ -300,3 +300,7 @@ Wird ein Lieferschein erstellt, meldet das Portal die **Dörrpilz-Positionen** (
 - Warnungen im Eintrag: Artikel ohne Artikelnummer (nicht ausgebucht) oder zu wenig Bestand in der Pilzverwaltung (so viel wie vorhanden wird ausgebucht).
 - Im Testmodus (`TEST-LS-…`) wird nichts ausgebucht.
 - Neue Spalten `pilz_synced_at`, `pilz_error`, `pilz_result` in `draft_orders` (werden beim Start automatisch angelegt).
+
+## v1.25 Ausbuchung sichtbar machen
+
+Die Meldung an die Pilzverwaltung schweigt nicht mehr, wenn sie nicht stattfindet. Bei jedem erstellten Lieferschein steht jetzt entweder «✔ In der Pilzverwaltung ausgebucht» oder der Grund, warum nichts ausgebucht wurde, mit Knopf **«Ausbuchung wiederholen»**: Anbindung nicht eingerichtet (`PILZ_API_URL`/`PILZ_API_TOKEN` fehlen), Artikelgruppe «Dörrpilze» in bexio nicht gefunden (mit Liste der vorhandenen Gruppen), keine Position in dieser Gruppe, Artikel ohne Artikelnummer, zu wenig Bestand oder Fehler der Pilzverwaltung. Neu erstellte Lieferscheine (letzte 2 Tage), die noch nie gemeldet wurden, haben den Knopf **«Jetzt ausbuchen»**.

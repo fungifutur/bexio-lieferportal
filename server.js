@@ -520,15 +520,20 @@ async function createArticlePosition(orderId, article, qty, unitPrice) {
 // Die Pilzverwaltung bucht pro Lieferscheinnummer nur einmal aus, ein Wiederholen ist deshalb gefahrlos.
 // Ein Fehler hier macht den Lieferschein NICHT ungültig, er wird nur beim Eintrag vermerkt und lässt sich wiederholen.
 async function syncDraftToPilz(req, draftId) {
-  if (!PILZ_API_URL || !PILZ_API_TOKEN) return null;
   const draft = (await pool.query('SELECT * FROM draft_orders WHERE id=$1', [draftId])).rows[0];
   if (!draft || draft.status !== 'created' || !draft.bexio_delivery_nr) return null;
+  if (!PILZ_API_URL || !PILZ_API_TOKEN) {
+    // Nicht stillschweigend übergehen: sonst merkt man nie, dass die Anbindung nicht eingerichtet ist.
+    await pool.query("UPDATE draft_orders SET pilz_error=$2 WHERE id=$1", [draftId, `Nicht in der Pilzverwaltung ausgebucht: Anbindung nicht eingerichtet (${!PILZ_API_URL ? 'PILZ_API_URL' : 'PILZ_API_TOKEN'} fehlt in Render).`]);
+    return null;
+  }
   try {
     if (/^TEST-LS-/.test(draft.bexio_delivery_nr)) {
       await pool.query("UPDATE draft_orders SET pilz_error='Testmodus: keine Ausbuchung in der Pilzverwaltung.',pilz_result=NULL WHERE id=$1", [draftId]);
       return null;
     }
-    const groups = await bexio('/2.0/article_group').catch(() => []);
+    let groupError = '';
+    const groups = await bexio('/2.0/article_group').catch(e => { groupError = String(e.message || e).slice(0, 150); return []; });
     const groupIds = new Set([
       ...PILZ_SYNC_GROUP_IDS,
       ...(Array.isArray(groups) ? groups : []).filter(g => PILZ_SYNC_GROUP_NAMES.some(n => norm(n) === norm(g.name))).map(g => Number(g.id))
@@ -544,7 +549,13 @@ async function syncDraftToPilz(req, draftId) {
       items.push({ sku: a.code, quantity: Number(it.quantity) });
     }
     if (!items.length && !missingCode.length) {
-      await pool.query('UPDATE draft_orders SET pilz_synced_at=now(),pilz_error=NULL,pilz_result=$2 WHERE id=$1', [draftId, JSON.stringify({ skipped: 'keine Dörrpilz-Positionen' })]);
+      // Kein Fehler, wenn wirklich nichts Dörrpilz-artiges dabei war; sonst sichtbar machen, warum nichts erkannt wurde.
+      const names = [...groups].map(g => g.name).filter(Boolean);
+      const posGroups = [...new Set(itemRows.map(it => articleMap.get(Number(it.article_id))?.group_id).filter(x => x != null))];
+      const why = groupError ? `Artikelgruppen konnten nicht aus bexio gelesen werden (${groupError}).`
+        : !groupIds.size ? `Keine Artikelgruppe «${PILZ_SYNC_GROUP_NAMES.join('/')}» in bexio gefunden (vorhandene: ${names.slice(0, 12).join(', ') || 'keine'}). PILZ_SYNC_GROUP_NAMES oder PILZ_SYNC_GROUP_IDS anpassen.`
+        : `Keine Position gehört zur Gruppe «${PILZ_SYNC_GROUP_NAMES.join('/')}» (Gruppen-IDs der Positionen: ${posGroups.join(', ') || 'unbekannt'}; gesucht: ${[...groupIds].join(', ')}).`;
+      await pool.query('UPDATE draft_orders SET pilz_synced_at=now(),pilz_error=$2,pilz_result=$3 WHERE id=$1', [draftId, `Nichts ausgebucht: ${why}`, JSON.stringify({ skipped: 'keine Dörrpilz-Positionen' })]);
       return null;
     }
     let result = { items: [], shortages: [] };
