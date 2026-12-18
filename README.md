@@ -293,10 +293,16 @@ In jeder Lohnkarte unter „Lohn Märit Bern“ gibt es die Checkbox **Keine Abz
 
 ## v1.24 Ausbuchung Dörrpilze in der Pilzverwaltung
 
-Wird ein Lieferschein erstellt, meldet das Portal die **Dörrpilz-Positionen** (Artikelgruppe «Dörrpilze») an die Pilzverwaltung. Diese bucht die Packungen über die **Artikelnummer (= SKU)** aus, ältestes Lot zuerst, mit Kunde und Lieferscheinnummer (erscheint dort im Reiter «Dörrpilz-Verkäufe»).
+Wird ein Lieferschein erstellt, meldet das Portal die **Dörrpilz-Positionen** (Artikelgruppen «Dörrpilze» und «Fertig Produkte») an die Pilzverwaltung. Diese bucht die Packungen über die **Artikelnummer (= SKU)** aus, ältestes Lot zuerst, mit Kunde und Lieferscheinnummer (erscheint dort im Reiter «Dörrpilz-Verkäufe»).
 
-- **Einrichten** (Render, Umgebungsvariablen dieses Portals): `PILZ_API_URL` (Adresse der Pilzverwaltung, z. B. `https://….onrender.com`) und `PILZ_API_TOKEN` (derselbe Wert wie `PORTAL_API_TOKEN` in der Pilzverwaltung). Optional `PILZ_SYNC_GROUP_NAMES` (Standard `Dörrpilze`) oder `PILZ_SYNC_GROUP_IDS`. Ohne diese Variablen bleibt alles wie bisher.
+- **Einrichten** (Render, Umgebungsvariablen dieses Portals): `PILZ_API_URL` (Adresse der Pilzverwaltung, z. B. `https://….onrender.com`) und `PILZ_API_TOKEN` (derselbe Wert wie `PORTAL_API_TOKEN` in der Pilzverwaltung). Optional `PILZ_SYNC_GROUP_NAMES` (Standard `Dörrpilze,Fertig Produkte`) oder `PILZ_SYNC_GROUP_IDS`. Ohne diese Variablen bleibt alles wie bisher.
 - Der Lieferschein bleibt auch bei einem Fehler gültig. Im Eintrag steht dann «Ausbuchung … fehlgeschlagen» mit Button **«Ausbuchung wiederholen»**; die Pilzverwaltung bucht pro Lieferscheinnummer nur einmal aus.
 - Warnungen im Eintrag: Artikel ohne Artikelnummer (nicht ausgebucht) oder zu wenig Bestand in der Pilzverwaltung (so viel wie vorhanden wird ausgebucht).
 - Im Testmodus (`TEST-LS-…`) wird nichts ausgebucht.
 - Neue Spalten `pilz_synced_at`, `pilz_error`, `pilz_result` in `draft_orders` (werden beim Start automatisch angelegt).
+
+## v1.25 Ausbuchung sichtbar machen
+
+Die Meldung an die Pilzverwaltung schweigt nicht mehr, wenn sie nicht stattfindet. Bei jedem erstellten Lieferschein steht jetzt entweder «✔ In der Pilzverwaltung ausgebucht» oder der Grund, warum nichts ausgebucht wurde, mit Knopf **«Ausbuchung wiederholen»**: Anbindung nicht eingerichtet (`PILZ_API_URL`/`PILZ_API_TOKEN` fehlen), Artikelgruppen «Dörrpilze» und «Fertig Produkte» in bexio nicht gefunden (mit Liste der vorhandenen Gruppen), keine Position in dieser Gruppe, Artikel ohne Artikelnummer, zu wenig Bestand oder Fehler der Pilzverwaltung. Neu erstellte Lieferscheine (letzte 2 Tage), die noch nie gemeldet wurden, haben den Knopf **«Jetzt ausbuchen»**.
+
+Seit v1.25 werden standardmässig die Artikelgruppen **«Dörrpilze» und «Fertig Produkte»** ausgebucht (z. B. Risotto Mischpilze). Frischpilze nicht. Mit `PILZ_SYNC_GROUP_NAMES` (Namen, kommagetrennt) lässt sich das ändern.
